@@ -13,6 +13,12 @@ lint/type checks), **Docker Smoke** (real HTTP readiness), **Python Dependency A
 See [Quality Gates and Release Readiness](docs/quality-gates.md) for local
 commands, setup notes, and current coverage limitations.
 
+**Fork release preparation:** The [v0.1.0 draft release notes](docs/releases/v0.1.0-draft.md)
+summarize the intended first GitHub Release, current limitations and required
+pre-publication checks. The release is **not published** yet. The
+[Distribution Smoke workflow](.github/workflows/distribution-smoke.yml)
+validates the packaged CLI before tagging.
+
 ## Quick start: Docker web interface
 
 **Requirements:** Git and Docker Desktop (Windows/macOS) or Docker Engine with Docker Compose (Linux). Python and uv are **not** required on the host.
