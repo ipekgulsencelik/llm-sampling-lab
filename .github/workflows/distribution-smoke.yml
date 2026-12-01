@@ -1,0 +1,89 @@
+name: Distribution Smoke
+
+# Verify release artifacts before a tag or GitHub Release is created.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distribution-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  distribution:
+    name: Build and validate package
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12
+        run: uv python install 3.12
+
+      - name: Check release metadata and required source files
+        run: uv run --no-project --python 3.12 python scripts/release_check.py
+
+      - name: Build wheel and source distribution
+        run: uv build --python 3.12
+
+      - name: Verify package metadata
+        run: uvx twine@7.0.0 check dist/*
+
+      - name: Inspect wheel contents and CLI entry point
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from tarfile import open as open_tar
+
+          wheels = list(Path("dist").glob("*.whl"))
+          sdists = list(Path("dist").glob("*.tar.gz"))
+          assert len(wheels) == len(sdists) == 1, "Expected exactly one wheel and one sdist"
+
+          with ZipFile(wheels[0]) as archive:
+              files = archive.namelist()
+              assert any(name == "llm_sampling_lab/cli.py" for name in files), (
+                  "CLI module missing from wheel"
+              )
+              entrypoints = [name for name in files if name.endswith(".dist-info/entry_points.txt")]
+              assert len(entrypoints) == 1, "Missing wheel entry points"
+              text = archive.read(entrypoints[0]).decode("utf-8")
+              assert "sampling-lab = llm_sampling_lab.cli:main" in text, (
+                  "Installed CLI entry point differs from pyproject.toml"
+              )
+
+          with open_tar(sdists[0], mode="r:gz") as archive:
+              paths = archive.getnames()
+              assert any(path.endswith("/pyproject.toml") for path in paths)
+              assert any(path.endswith("/README.md") for path in paths)
+
+          print("Wheel, sdist, and installed CLI metadata: OK")
+          PY
+
+      - name: Fresh-install wheel and verify CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv venv --python 3.12 .release-check-venv
+          uv pip install --python .release-check-venv/bin/python dist/*.whl
+          .release-check-venv/bin/sampling-lab --help
+
+      - name: Upload build artifacts for review
+        uses: actions/upload-artifact@v6
+        with:
+          name: distribution-smoke-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
